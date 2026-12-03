@@ -68,3 +68,10 @@ export const BackIcon = ({ size = 20 }: Props) => (
     <path d="m15 6-6 6 6 6" />
   </svg>
 );
+
+export const AlertIcon = ({ size = 16 }: Props) => (
+  <svg {...base(size)}>
+    <path d="M12 3 2 20h20L12 3z" />
+    <path d="M12 10v4M12 17h.01" />
+  </svg>
+);

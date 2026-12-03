@@ -2,9 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { ColumnChart, type Column } from "@/components/charts";
-import { ChevronIcon } from "@/components/icons";
+import { AlertIcon, ChevronIcon } from "@/components/icons";
 import { createUserClient } from "@/lib/supabase/server";
-import { loadCatalog } from "@/lib/data";
+import { loadBudget, loadCatalog } from "@/lib/data";
+import { budgetStatus, projectMonth } from "@/lib/budget";
+import { setBudget } from "../actions";
 import { categoryLabel, categoryOrder } from "@/lib/categories";
 import { date, money, month, monthKey, monthShort } from "@/lib/format";
 
@@ -16,12 +18,13 @@ function previousMonth(key: string) {
 
 export default async function SpendingPage() {
   const supabase = (await createUserClient()) ?? redirect("/login");
-  const [{ data, error }, catalog] = await Promise.all([
+  const [{ data, error }, catalog, budget] = await Promise.all([
     supabase
       .from("receipts")
       .select("id, store_name, issued_at, total, receipt_items(count)")
       .order("issued_at", { ascending: false }),
     loadCatalog(supabase),
+    loadBudget(supabase),
   ]);
   if (error) throw error;
 
@@ -37,6 +40,8 @@ export default async function SpendingPage() {
   const current = totals.get(thisMonth) ?? { total: 0, count: 0 };
   const previous = totals.get(lastMonth)?.total ?? 0;
   const diff = current.total - previous;
+  const status = budget !== null ? budgetStatus(current.total, budget) : null;
+  const projection = projectMonth(current.total);
 
   // Até 12 meses, do primeiro cupom até agora.
   const oldest = data.length ? monthKey(data[data.length - 1].issued_at) : thisMonth;
@@ -108,7 +113,59 @@ export default async function SpendingPage() {
               {previous > 0 &&
                 ` · ${money(Math.abs(diff))} ${diff <= 0 ? "a menos" : "a mais"} que o mês passado`}
             </p>
+            {budget !== null && status !== null && (
+              <>
+                <div
+                  className={`meter ${status}`}
+                  role="meter"
+                  aria-label="Orçamento usado"
+                  aria-valuemin={0}
+                  aria-valuemax={budget}
+                  aria-valuenow={Math.min(current.total, budget)}
+                  aria-valuetext={`${money(current.total)} de ${money(budget)}`}
+                >
+                  <div style={{ width: `${Math.min(current.total / budget, 1) * 100}%` }} />
+                </div>
+                {status === "ok" ? (
+                  <p className="muted small" style={{ marginTop: 8 }}>
+                    {Math.round((current.total / budget) * 100)}% de {money(budget)} · restam {money(budget - current.total)}
+                  </p>
+                ) : (
+                  <p className={`small budget-alert ${status}`} style={{ marginTop: 8 }}>
+                    <AlertIcon />
+                    {status === "over"
+                      ? `Passou ${money(current.total - budget)} do orçamento de ${money(budget)}`
+                      : `Quase no limite: ${Math.round((current.total / budget) * 100)}% de ${money(budget)}, restam ${money(budget - current.total)}`}
+                  </p>
+                )}
+              </>
+            )}
+            {projection !== null && (
+              <p className="muted small" style={{ marginTop: 6 }}>
+                No ritmo atual, o mês fecha em ~{money(projection)}
+                {budget !== null && status !== "over" && projection > budget && " — acima do orçamento"}
+              </p>
+            )}
           </div>
+
+          <details className="card disclosure" style={{ marginTop: 12 }}>
+            <summary>{budget !== null ? "Mudar orçamento do mês" : "Definir orçamento do mês"}</summary>
+            <form action={setBudget} className="body stack">
+              <input
+                type="text"
+                name="budget"
+                inputMode="decimal"
+                defaultValue={budget !== null ? budget.toFixed(2).replace(".", ",") : ""}
+                placeholder="Ex.: 1.200,00"
+                aria-label="Orçamento do mês em reais"
+                maxLength={15}
+              />
+              <p className="muted small">
+                Você recebe um aviso aqui e na lista a partir de 80% do valor. Deixe em branco para não usar orçamento.
+              </p>
+              <button className="primary">Salvar orçamento</button>
+            </form>
+          </details>
 
           {columns.length > 1 && (
             <section className="section">

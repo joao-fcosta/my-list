@@ -44,6 +44,19 @@ async function loadOverrides(supabase: SupabaseClient): Promise<Overrides> {
   );
 }
 
+export async function loadBudget(supabase: SupabaseClient): Promise<number | null> {
+  const { data, error } = await supabase.from("user_settings").select("monthly_budget").maybeSingle();
+  if (error) throw error;
+  return data?.monthly_budget != null ? Number(data.monthly_budget) : null;
+}
+
+/** Soma dos cupons a partir de `since`. */
+export async function spentSince(supabase: SupabaseClient, since: string): Promise<number> {
+  const { data, error } = await supabase.from("receipts").select("total").gte("issued_at", since);
+  if (error) throw error;
+  return data.reduce((sum, r) => sum + Number(r.total), 0);
+}
+
 export type Catalog = {
   products: Product[];
   overrides: Overrides;

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createClient, createUserClient } from "@/lib/supabase/server";
 import { fetchXml, parseQr, parseXml, ReceiptError } from "@/lib/nfce";
 import { isCategory } from "@/lib/categories";
+import { parseAmount } from "@/lib/budget";
 
 async function requireUser() {
   return (await createUserClient()) ?? redirect("/login");
@@ -117,6 +118,18 @@ export async function clearChecked(ids: string[]) {
   const { error } = await supabase.from("list_items").delete().in("id", valid);
   if (error) throw error;
   revalidatePath("/");
+}
+
+/** Campo vazio remove o orçamento. */
+export async function setBudget(form: FormData) {
+  const supabase = await requireUser();
+  const value = parseAmount(String(form.get("budget") ?? ""));
+  if (value === undefined) return;
+  const { error } = await supabase
+    .from("user_settings")
+    .upsert({ monthly_budget: value }, { onConflict: "user_id" });
+  if (error) throw error;
+  revalidatePath("/", "layout");
 }
 
 /** "auto" volta a usar a categoria do código fiscal. */

@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { ShoppingList, type ListItem, type Suggestion } from "@/components/ShoppingList";
 import { createUserClient } from "@/lib/supabase/server";
-import { loadCatalog } from "@/lib/data";
+import { loadBudget, loadCatalog, spentSince } from "@/lib/data";
+import { monthStartIso } from "@/lib/budget";
+import type { StorePrices } from "@/lib/compare";
 import type { Product } from "@/lib/catalog";
 import { ago, perUnit } from "@/lib/format";
 import { signOut } from "./actions";
@@ -24,9 +26,11 @@ const toSuggestion = (p: Product): Suggestion => ({
 export default async function ListPage() {
   const renderedAt = Date.now();
   const supabase = (await createUserClient()) ?? redirect("/login");
-  const [catalog, list] = await Promise.all([
+  const [catalog, list, budget, spent] = await Promise.all([
     loadCatalog(supabase),
     supabase.from("list_items").select("*").order("created_at"),
+    loadBudget(supabase),
+    spentSince(supabase, monthStartIso()),
   ]);
   if (list.error) throw list.error;
 
@@ -43,6 +47,12 @@ export default async function ListPage() {
       price: product ? product.lastUnitPrice * row.quantity : null,
     };
   });
+
+  // Último preço de cada produto em cada mercado, para comparar onde a lista sai mais barata.
+  const storePrices: StorePrices = {};
+  for (const p of catalog.products) {
+    storePrices[p.productKey] = Object.fromEntries(p.stores.map((s) => [s.store, s.unitPrice]));
+  }
 
   const byFrequency = [...catalog.products].sort((a, b) => b.timesBought - a.timesBought);
   const due = catalog.products
@@ -65,7 +75,14 @@ export default async function ListPage() {
         </form>
       </header>
 
-      <ShoppingList items={items} renderedAt={renderedAt} due={due.map(toSuggestion)} known={byFrequency.map(toSuggestion)} />
+      <ShoppingList
+        items={items}
+        renderedAt={renderedAt}
+        due={due.map(toSuggestion)}
+        known={byFrequency.map(toSuggestion)}
+        storePrices={storePrices}
+        budget={budget !== null ? { limit: budget, spent } : null}
+      />
 
       {catalog.products.length === 0 && (
         <p style={{ marginTop: 16 }}>

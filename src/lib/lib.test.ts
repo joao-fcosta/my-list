@@ -3,6 +3,8 @@ import { parseQr, parseXml } from "./nfce";
 import { buildProducts, resolveKey, type Overrides, type Purchase } from "./catalog";
 import { categoryFromNcm } from "./categories";
 import { apply, type ListItem, type Op } from "./listOps";
+import { compareStores } from "./compare";
+import { budgetStatus, monthStartIso, parseAmount, projectMonth } from "./budget";
 
 const KEY = "17261212345678000195650010000012341000012345";
 const qr = (p: string) => `https://www.sefaz.to.gov.br/nfce/qrcode?p=${p}`;
@@ -159,5 +161,74 @@ describe("fila da lista offline", () => {
   it("adicionar produto que já está na lista substitui em vez de duplicar", () => {
     const list = apply([item("a", { checked: true })], { t: "add", items: [item("a2", { productKey: "ean:a" })] });
     expect(list.map((i) => [i.id, i.checked])).toEqual([["a2", false]]);
+  });
+});
+
+describe("compareStores", () => {
+  const prices = {
+    arroz: { A: 20, B: 25 },
+    leite: { A: 6, B: 5 },
+    cafe: { B: 18 },
+  };
+
+  it("soma cada mercado, compara os dois principais nos itens em comum e calcula a divisão", () => {
+    const items = [
+      { productKey: "arroz", quantity: 1 },
+      { productKey: "leite", quantity: 2 },
+      { productKey: "cafe", quantity: 1 },
+      { productKey: null, quantity: 1 },
+    ];
+    const c = compareStores(items, prices)!;
+    expect(c.totalItems).toBe(4);
+    expect(c.pricedItems).toBe(3);
+    expect(c.stores).toEqual([
+      { store: "B", total: 25 + 10 + 18, count: 3 },
+      { store: "A", total: 20 + 12, count: 2 },
+    ]);
+    // Arroz + 2 leites: A = 32, B = 35.
+    expect(c.pair).toEqual({ cheaper: "A", pricier: "B", common: 2, savings: 3 });
+    // Arroz no A, leite e café no B.
+    expect(c.split.total).toBe(20 + 10 + 18);
+    expect(c.split.stores).toEqual([
+      { store: "B", count: 2 },
+      { store: "A", count: 1 },
+    ]);
+  });
+
+  it("não compara com menos de dois mercados", () => {
+    expect(compareStores([{ productKey: "cafe", quantity: 1 }], prices)).toBeNull();
+    expect(compareStores([], prices)).toBeNull();
+  });
+});
+
+describe("orçamento", () => {
+  it("avisa a partir de 80% e quando passa", () => {
+    expect(budgetStatus(500, 1000)).toBe("ok");
+    expect(budgetStatus(800, 1000)).toBe("warning");
+    expect(budgetStatus(1000, 1000)).toBe("warning");
+    expect(budgetStatus(1000.01, 1000)).toBe("over");
+  });
+
+  it("começa o mês no horário do Tocantins", () => {
+    // 1º de dezembro, 01:00 UTC ainda é 30 de novembro no Tocantins.
+    expect(monthStartIso(new Date("2026-12-01T01:00:00Z"))).toBe("2026-11-01T00:00:00-03:00");
+    expect(monthStartIso(new Date("2026-12-01T04:00:00Z"))).toBe("2026-12-01T00:00:00-03:00");
+  });
+
+  it("projeta o mês só depois da primeira semana", () => {
+    expect(projectMonth(300, new Date("2026-12-03T15:00:00Z"))).toBeNull();
+    expect(projectMonth(500, new Date("2026-12-10T15:00:00Z"))).toBeCloseTo(1550);
+    expect(projectMonth(0, new Date("2026-12-20T15:00:00Z"))).toBeNull();
+  });
+
+  it("entende valores em reais", () => {
+    expect(parseAmount("")).toBeNull();
+    expect(parseAmount("1.200,50")).toBe(1200.5);
+    expect(parseAmount("1200,5")).toBe(1200.5);
+    expect(parseAmount("1.200")).toBe(1200);
+    expect(parseAmount("1200.50")).toBe(1200.5);
+    expect(parseAmount("R$ 900")).toBe(900);
+    expect(parseAmount("0")).toBeUndefined();
+    expect(parseAmount("1.2.3,4,5")).toBeUndefined();
   });
 });

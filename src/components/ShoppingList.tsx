@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addManual, addProducts, clearChecked, removeItem, setChecked } from "@/app/actions";
 import { categoryLabel, categoryOrder } from "@/lib/categories";
-import { CheckIcon, CloseIcon, PlusIcon } from "./icons";
+import { compareStores, type StorePrices } from "@/lib/compare";
+import { AlertIcon, CheckIcon, CloseIcon, PlusIcon } from "./icons";
 import { apply, STORAGE_KEYS, type ListItem, type Op } from "@/lib/listOps";
 
 export type { ListItem };
@@ -66,12 +67,17 @@ export function ShoppingList({
   renderedAt,
   due,
   known,
+  storePrices,
+  budget,
 }: {
   items: ListItem[];
   /** Quando o servidor montou `items`, para saber se a cópia do aparelho é mais nova. */
   renderedAt: number;
   due: Suggestion[];
   known: Suggestion[];
+  storePrices: StorePrices;
+  /** Orçamento do mês e quanto já foi gasto nele. */
+  budget: { limit: number; spent: number } | null;
 }) {
   const [base, setBase] = useState(items);
   const [queue, setQueue] = useState<Queued[]>([]);
@@ -205,6 +211,9 @@ export function ShoppingList({
   const estimate = shown.reduce((sum, i) => sum + (i.price ?? 0), 0);
   const cartTotal = inCart.reduce((sum, i) => sum + (i.price ?? 0), 0);
   const unpriced = shown.filter((i) => i.price === null).length;
+  const comparison = compareStores(open, storePrices);
+  const remaining = budget ? budget.limit - budget.spent : null;
+  const overBudget = remaining !== null && estimate > remaining;
 
   const row = (item: ListItem) => (
     <li key={item.id} className={item.checked ? "checked" : ""}>
@@ -327,6 +336,19 @@ export function ShoppingList({
                   + {unpriced} {unpriced === 1 ? "item" : "itens"} sem preço
                 </span>
               )}
+              {remaining !== null &&
+                (overBudget ? (
+                  <span className="small budget-alert">
+                    <AlertIcon />
+                    {remaining > 0
+                      ? `Passa ${brl.format(estimate - remaining)} do que resta do orçamento (${brl.format(remaining)})`
+                      : "O orçamento do mês já acabou"}
+                  </span>
+                ) : (
+                  <span className="muted small" style={{ display: "block" }}>
+                    Restam {brl.format(remaining)} do orçamento do mês
+                  </span>
+                ))}
             </div>
             {inCart.length > 0 && (
               <button className="soft" onClick={() => run({ t: "clear", ids: inCart.map((i) => i.id) })}>
@@ -344,6 +366,47 @@ export function ShoppingList({
               : "Escaneie um cupom para o app conhecer o que você compra."}
           </p>
         </div>
+      )}
+
+      {comparison && (
+        <section className="section">
+          <div className="section-head">
+            <h2>Onde comprar</h2>
+            <span className="muted small">pelo último preço pago</span>
+          </div>
+          <div className="card">
+            {comparison.pair && (
+              <p className="compare-lead">
+                Nos {comparison.pair.common} {comparison.pair.common === 1 ? "item" : "itens"} que os dois vendem, o{" "}
+                <strong>{comparison.pair.cheaper}</strong> sai{" "}
+                <strong className="num">{brl.format(comparison.pair.savings)}</strong> mais barato que o{" "}
+                {comparison.pair.pricier}.
+              </p>
+            )}
+            <ul className="list">
+              {comparison.stores.slice(0, 4).map((s) => (
+                <li key={s.store}>
+                  <span className="grow truncate">
+                    <span className="item-title">{s.store}</span>
+                    <br />
+                    <span className="muted small">
+                      {s.count === comparison.totalItems
+                        ? "tem todos os itens"
+                        : `${s.count} de ${comparison.totalItems} ${comparison.totalItems === 1 ? "item" : "itens"}`}
+                    </span>
+                  </span>
+                  <span className="num">{brl.format(s.total)}</span>
+                </li>
+              ))}
+            </ul>
+            {comparison.split.stores.length > 1 && (
+              <p className="muted small compare-foot">
+                Comprando cada item onde ele é mais barato: <strong className="num">{brl.format(comparison.split.total)}</strong>{" "}
+                em {comparison.split.stores.length} mercados.
+              </p>
+            )}
+          </div>
+        </section>
       )}
 
       {dueLeft.length > 0 && (
