@@ -1,133 +1,263 @@
 "use client";
 
-import { useOptimistic, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { addManual, addProducts, clearChecked, removeItem, setChecked } from "@/app/actions";
+import { categoryLabel, categoryOrder } from "@/lib/categories";
 import { CheckIcon, CloseIcon, PlusIcon } from "./icons";
+import { apply, STORAGE_KEYS, type ListItem, type Op } from "@/lib/listOps";
 
-export type ListItem = {
-  id: string;
-  productKey: string | null;
-  name: string;
-  quantity: number;
-  unit: string;
-  checked: boolean;
-  /** Preço estimado da quantidade, pelo último preço pago. */
-  price: number | null;
-  pending?: boolean;
-};
+export type { ListItem };
 
 export type Suggestion = {
   productKey: string;
   name: string;
   quantity: number;
   unit: string;
+  category: string;
   detail?: string;
   unitPrice: number;
 };
 
-type Action =
-  | { type: "toggle"; id: string; checked: boolean }
-  | { type: "remove"; id: string }
-  | { type: "clear" }
-  | { type: "add"; items: ListItem[] };
+type Queued = Op & { tries?: number };
 
-function reduce(items: ListItem[], action: Action): ListItem[] {
-  switch (action.type) {
+async function send(op: Op) {
+  switch (op.t) {
     case "toggle":
-      return items.map((i) => (i.id === action.id ? { ...i, checked: action.checked } : i));
+      return setChecked(op.id, op.checked);
     case "remove":
-      return items.filter((i) => i.id !== action.id);
+      return removeItem(op.id);
     case "clear":
-      return items.filter((i) => !i.checked);
+      return clearChecked(op.ids);
     case "add": {
-      const keys = new Set(action.items.map((i) => i.productKey).filter(Boolean));
-      return [...items.filter((i) => !i.productKey || !keys.has(i.productKey)), ...action.items];
+      const products = op.items.filter((i) => i.productKey);
+      if (products.length) {
+        await addProducts(
+          products.map((i) => ({ id: i.id, product_key: i.productKey!, name: i.name, quantity: i.quantity, unit: i.unit })),
+        );
+      }
+      for (const i of op.items.filter((i) => !i.productKey)) await addManual(i.name, i.id);
     }
   }
 }
 
+function read<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Armazenamento cheio ou bloqueado: a lista continua funcionando online.
+  }
+};
+
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const num = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
-const fold = (s: string) =>
-  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-const toNew = (s: Suggestion) => ({
-  product_key: s.productKey,
-  name: s.name,
-  quantity: s.quantity,
-  unit: s.unit,
-});
-
-const toItem = (s: Suggestion): ListItem => ({
-  id: `tmp-${s.productKey}`,
-  productKey: s.productKey,
-  name: s.name,
-  quantity: s.quantity,
-  unit: s.unit,
-  checked: false,
-  price: s.unitPrice * s.quantity,
-  pending: true,
-});
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function ShoppingList({
   items,
+  renderedAt,
   due,
   known,
 }: {
   items: ListItem[];
+  /** Quando o servidor montou `items`, para saber se a cópia do aparelho é mais nova. */
+  renderedAt: number;
   due: Suggestion[];
   known: Suggestion[];
 }) {
-  const [optimistic, dispatch] = useOptimistic(items, reduce);
-  const [, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [base, setBase] = useState(items);
+  const [queue, setQueue] = useState<Queued[]>([]);
+  const [ready, setReady] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [failed, setFailed] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const queueRef = useRef(queue);
+  const flushing = useRef(false);
+  const lastRender = useRef(renderedAt);
 
-  function run(action: Action, save: () => Promise<void>) {
-    setError(null);
-    startTransition(async () => {
-      dispatch(action);
-      try {
-        await save();
-      } catch {
-        setError("Não consegui salvar. Confira sua conexão e tente de novo.");
+  const shown = queue.reduce(apply, base);
+
+  // Ao abrir: usa a cópia do aparelho se ela for mais nova que a do servidor
+  // (página aberta sem internet) e retoma a fila pendente.
+  useEffect(() => {
+    const snapshot = read<{ items: ListItem[]; savedAt: number }>(STORAGE_KEYS.snapshot);
+    if (snapshot && snapshot.savedAt > renderedAt) setBase(snapshot.items);
+    const saved = read<Queued[]>(STORAGE_KEYS.queue) ?? [];
+    queueRef.current = saved;
+    setQueue(saved);
+    setOnline(navigator.onLine);
+    setReady(true);
+  }, []); // só na montagem
+
+  // Dados novos do servidor (depois de gravar ou recarregar).
+  useEffect(() => {
+    if (renderedAt === lastRender.current) return;
+    lastRender.current = renderedAt;
+    setBase(items);
+  }, [items, renderedAt]);
+
+  useEffect(() => {
+    if (ready) write(STORAGE_KEYS.snapshot, { items: shown, savedAt: Date.now() });
+  }, [ready, shown]);
+
+  const updateQueue = useCallback((next: Queued[]) => {
+    queueRef.current = next;
+    write(STORAGE_KEYS.queue, next);
+    setQueue(next);
+  }, []);
+
+  const flush = useCallback(async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    try {
+      while (queueRef.current.length) {
+        const [op, ...rest] = queueRef.current;
+        try {
+          await send(op);
+          updateQueue(queueRef.current.slice(1));
+          setOnline(true);
+        } catch {
+          if (!navigator.onLine) {
+            setOnline(false);
+            return;
+          }
+          // Online e mesmo assim falhou: tenta de novo algumas vezes antes de desistir.
+          const tries = (op.tries ?? 0) + 1;
+          if (tries >= 3) {
+            updateQueue(rest);
+            setFailed("Uma alteração não foi salva. Recarregue a página para ver a lista atual.");
+          } else {
+            updateQueue([{ ...op, tries }, ...rest]);
+          }
+          return;
+        }
       }
-    });
+    } finally {
+      flushing.current = false;
+    }
+  }, [updateQueue]);
+
+  useEffect(() => {
+    if (!ready) return;
+    flush();
+    const retry = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) flush();
+    };
+    const timer = setInterval(() => queueRef.current.length && retry(), 20_000);
+    window.addEventListener("online", retry);
+    window.addEventListener("offline", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", retry);
+      window.removeEventListener("offline", retry);
+      document.removeEventListener("visibilitychange", retry);
+    };
+  }, [ready, flush]);
+
+  function run(op: Op) {
+    setFailed(null);
+    updateQueue([...queueRef.current, op]);
+    flush();
   }
 
+  const byKey = new Map(shown.filter((i) => i.productKey).map((i) => [i.productKey!, i]));
   const add = (list: Suggestion[]) =>
-    run({ type: "add", items: list.map(toItem) }, () => addProducts(list.map(toNew)));
+    run({
+      t: "add",
+      items: list.map((s) => ({
+        // Reaproveita o id se o produto já estiver na lista (ex.: marcado).
+        id: byKey.get(s.productKey)?.id ?? crypto.randomUUID(),
+        productKey: s.productKey,
+        name: s.name,
+        quantity: s.quantity,
+        unit: s.unit,
+        category: s.category,
+        checked: false,
+        price: s.unitPrice * s.quantity,
+      })),
+    });
 
-  const inList = new Set(optimistic.map((i) => i.productKey));
-  const dueLeft = due.filter((s) => !inList.has(s.productKey));
-  const sorted = [...optimistic].sort(
-    (a, b) => Number(a.checked) - Number(b.checked) || a.name.localeCompare(b.name, "pt-BR"),
-  );
-  const estimate = optimistic.reduce((sum, i) => sum + (i.price ?? 0), 0);
-  const unpriced = optimistic.filter((i) => i.price === null).length;
-  const checkedCount = optimistic.filter((i) => i.checked).length;
-
+  const dueLeft = due.filter((s) => !byKey.has(s.productKey));
   const query = fold(text.trim());
   const matches =
     query.length < 2
       ? []
-      : known.filter((s) => !inList.has(s.productKey) && fold(s.name).includes(query)).slice(0, 5);
+      : known.filter((s) => !byKey.has(s.productKey) && fold(s.name).includes(query)).slice(0, 5);
+
+  const sortByName = (a: ListItem, b: ListItem) => a.name.localeCompare(b.name, "pt-BR");
+  const open = shown.filter((i) => !i.checked);
+  const inCart = shown.filter((i) => i.checked).sort(sortByName);
+  const groups = new Map<string, ListItem[]>();
+  for (const i of [...open].sort((a, b) => categoryOrder(a.category) - categoryOrder(b.category) || sortByName(a, b))) {
+    groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
+  }
+
+  const estimate = shown.reduce((sum, i) => sum + (i.price ?? 0), 0);
+  const cartTotal = inCart.reduce((sum, i) => sum + (i.price ?? 0), 0);
+  const unpriced = shown.filter((i) => i.price === null).length;
+
+  const row = (item: ListItem) => (
+    <li key={item.id} className={item.checked ? "checked" : ""}>
+      <button
+        className="check-button"
+        aria-pressed={item.checked}
+        onClick={() => run({ t: "toggle", id: item.id, checked: !item.checked })}
+      >
+        <span className="check">
+          <CheckIcon />
+        </span>
+        <span className="grow">
+          <span className="item-title">{item.name}</span>
+          <br />
+          <span className="muted small">
+            {num.format(item.quantity)} {item.unit.toLowerCase()}
+            {item.price !== null && ` · ${brl.format(item.price)}`}
+          </span>
+        </span>
+      </button>
+      <button
+        className="ghost icon-button"
+        aria-label={`Remover ${item.name}`}
+        onClick={() => run({ t: "remove", id: item.id })}
+      >
+        <CloseIcon />
+      </button>
+    </li>
+  );
 
   return (
     <>
+      {ready && !online && (
+        <p className="card status small" role="status" style={{ marginBottom: 12 }}>
+          <span className="grow">
+            <strong>Sem internet.</strong>{" "}
+            {queue.length > 0
+              ? `${queue.length === 1 ? "1 alteração será enviada" : `${queue.length} alterações serão enviadas`} quando a conexão voltar.`
+              : "A lista continua funcionando."}
+          </span>
+        </p>
+      )}
+
       <div className="add-box">
         <form
           action={(form) => {
             const name = String(form.get("name") ?? "").trim();
             if (!name) return;
             setText("");
-            run(
-              {
-                type: "add",
-                items: [{ id: `tmp-${Date.now()}`, productKey: null, name, quantity: 1, unit: "UN", checked: false, price: null, pending: true }],
-              },
-              () => addManual(name),
-            );
+            run({
+              t: "add",
+              items: [{ id: crypto.randomUUID(), productKey: null, name, quantity: 1, unit: "UN", checked: false, category: "outros", price: null }],
+            });
           }}
         >
           <input
@@ -164,53 +294,29 @@ export function ShoppingList({
         )}
       </div>
 
-      {error && (
+      {failed && (
         <p className="error small" role="alert" style={{ margin: "10px 4px 0" }}>
-          {error}
+          {failed}
         </p>
       )}
 
-      {sorted.length > 0 ? (
+      {shown.length > 0 ? (
         <>
-          <ul className="list card" style={{ marginTop: 12 }}>
-            {sorted.map((item) => (
-              <li
-                key={item.id}
-                className={`${item.checked ? "checked" : ""} ${item.pending ? "pending" : ""}`}
-              >
-                <button
-                  className="check-button"
-                  aria-pressed={item.checked}
-                  disabled={item.pending}
-                  onClick={() =>
-                    run({ type: "toggle", id: item.id, checked: !item.checked }, () =>
-                      setChecked(item.id, !item.checked),
-                    )
-                  }
-                >
-                  <span className="check">
-                    <CheckIcon />
-                  </span>
-                  <span className="grow">
-                    <span className="item-title">{item.name}</span>
-                    <br />
-                    <span className="muted small">
-                      {num.format(item.quantity)} {item.unit.toLowerCase()}
-                      {item.price !== null && ` · ${brl.format(item.price)}`}
-                    </span>
-                  </span>
-                </button>
-                <button
-                  className="ghost icon-button"
-                  aria-label={`Remover ${item.name}`}
-                  disabled={item.pending}
-                  onClick={() => run({ type: "remove", id: item.id }, () => removeItem(item.id))}
-                >
-                  <CloseIcon />
-                </button>
-              </li>
-            ))}
-          </ul>
+          {[...groups].map(([category, list]) => (
+            <section key={category} style={{ marginTop: 16 }}>
+              {groups.size > 1 && <h2 className="group-title">{categoryLabel(category)}</h2>}
+              <ul className="list card">{list.map(row)}</ul>
+            </section>
+          ))}
+          {inCart.length > 0 && (
+            <section style={{ marginTop: 16 }}>
+              <h2 className="group-title">
+                No carrinho · {inCart.length} {inCart.length === 1 ? "item" : "itens"}
+                {cartTotal > 0 && ` · ${brl.format(cartTotal)}`}
+              </h2>
+              <ul className="list card">{inCart.map(row)}</ul>
+            </section>
+          )}
           <div className="card summary-bar">
             <div className="grow">
               <span className="muted small">Estimativa</span>
@@ -222,9 +328,9 @@ export function ShoppingList({
                 </span>
               )}
             </div>
-            {checkedCount > 0 && (
-              <button className="soft" onClick={() => run({ type: "clear" }, clearChecked)}>
-                Limpar {checkedCount} {checkedCount === 1 ? "marcado" : "marcados"}
+            {inCart.length > 0 && (
+              <button className="soft" onClick={() => run({ t: "clear", ids: inCart.map((i) => i.id) })}>
+                Limpar carrinho
               </button>
             )}
           </div>

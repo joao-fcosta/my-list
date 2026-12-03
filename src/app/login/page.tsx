@@ -1,5 +1,6 @@
 import { ListIcon } from "@/components/icons";
 import { signIn } from "../actions";
+import { ClearOfflineData } from "@/components/OfflineSupport";
 
 export default async function LoginPage({
   searchParams,
@@ -9,6 +10,7 @@ export default async function LoginPage({
   const { erro } = await searchParams;
   return (
     <main className="login">
+      <ClearOfflineData />
       <div className="logo">
         <ListIcon size={36} />
       </div>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseQr, parseXml } from "./nfce";
 import { buildProducts, resolveKey, type Overrides, type Purchase } from "./catalog";
+import { categoryFromNcm } from "./categories";
+import { apply, type ListItem, type Op } from "./listOps";
 
 const KEY = "17261212345678000195650010000012341000012345";
 const qr = (p: string) => `https://www.sefaz.to.gov.br/nfce/qrcode?p=${p}`;
@@ -22,7 +24,7 @@ describe("parseQr", () => {
 
 const det = (n: number, ean: string, name: string, extra = "") =>
   `<det nItem="${n}"><prod><cProd>${n}</cProd><cEAN>${ean}</cEAN><xProd>${name}</xProd>` +
-  `<uCom>un</uCom><qCom>2.0000</qCom><vUnCom>5.00</vUnCom><vProd>10.00</vProd>${extra}</prod></det>`;
+  `<NCM>04012010</NCM><uCom>un</uCom><qCom>2.0000</qCom><vUnCom>5.00</vUnCom><vProd>10.00</vProd>${extra}</prod></det>`;
 
 const xml = (dets: string, events = "") =>
   `<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe${KEY}">` +
@@ -37,7 +39,7 @@ describe("parseXml", () => {
       KEY,
     );
     expect(r).toMatchObject({ storeName: "MERCADO & CIA LTDA", storeCnpj: "02345678000195", total: 19.01 });
-    expect(r.items[0]).toMatchObject({ productKey: "ean:07891000100103", quantity: 2, unit: "UN", total: 9.01 });
+    expect(r.items[0]).toMatchObject({ ncm: "04012010", productKey: "ean:07891000100103", quantity: 2, unit: "UN", total: 9.01 });
     expect(r.items[1]).toMatchObject({ productKey: "nome:PAO FRANCES", ean: null });
   });
 
@@ -115,5 +117,47 @@ describe("resolveKey", () => {
       ["b", { name: null, mergedInto: "a" }],
     ]);
     expect(["a", "b"]).toContain(resolveKey("a", loop));
+  });
+});
+
+describe("categoryFromNcm", () => {
+  it("classifica pelos códigos dos cupons reais e respeita exceções mais específicas", () => {
+    expect(categoryFromNcm("22011000")).toBe("bebidas"); // água
+    expect(categoryFromNcm("20098921")).toBe("bebidas"); // suco
+    expect(categoryFromNcm("02013000")).toBe("carnes");
+    expect(categoryFromNcm("05040011")).toBe("carnes"); // miúdos
+    expect(categoryFromNcm("04012010")).toBe("frios"); // leite
+    expect(categoryFromNcm("07133399")).toBe("mercearia"); // feijão, não hortifrúti
+    expect(categoryFromNcm("07031019")).toBe("hortifruti"); // cebola
+    expect(categoryFromNcm("34011190")).toBe("higiene"); // sabonete
+    expect(categoryFromNcm("34022000")).toBe("limpeza"); // detergente
+    expect(categoryFromNcm("99999999")).toBe("outros");
+    expect(categoryFromNcm(null)).toBe("outros");
+  });
+});
+
+describe("fila da lista offline", () => {
+  const item = (id: string, extra: Partial<ListItem> = {}): ListItem => ({
+    id, productKey: `ean:${id}`, name: id, quantity: 1, unit: "UN", checked: false, category: "outros", price: 1, ...extra,
+  });
+  const queue: Op[] = [
+    { t: "toggle", id: "a", checked: true },
+    { t: "add", items: [item("c")] },
+    { t: "remove", id: "b" },
+    { t: "clear", ids: ["a"] },
+  ];
+
+  it("aplica as mudanças em ordem", () => {
+    expect(queue.reduce(apply, [item("a"), item("b")]).map((i) => i.id)).toEqual(["c"]);
+  });
+
+  it("reaplicar sobre dados que já têm as mudanças dá o mesmo resultado", () => {
+    const once = queue.reduce(apply, [item("a"), item("b")]);
+    expect(queue.reduce(apply, once)).toEqual(once);
+  });
+
+  it("adicionar produto que já está na lista substitui em vez de duplicar", () => {
+    const list = apply([item("a", { checked: true })], { t: "add", items: [item("a2", { productKey: "ean:a" })] });
+    expect(list.map((i) => [i.id, i.checked])).toEqual([["a2", false]]);
   });
 });

@@ -1,5 +1,8 @@
+import { categoryFromNcm, type CategoryId } from "./categories";
+
 export type Purchase = {
   productKey: string;
+  ncm?: string | null;
   description: string;
   quantity: number;
   unit: string;
@@ -9,7 +12,11 @@ export type Purchase = {
   receiptId: string;
 };
 
-export type Override = { name: string | null; mergedInto: string | null };
+export type Override = {
+  name: string | null;
+  mergedInto: string | null;
+  category?: CategoryId | null;
+};
 export type Overrides = Map<string, Override>;
 
 export type PricePoint = {
@@ -29,6 +36,9 @@ export type Product = {
   name: string;
   /** Nome como aparece no cupom mais recente. */
   receiptName: string;
+  category: CategoryId;
+  /** Categoria pelo NCM, antes da escolha do usuário. */
+  autoCategory: CategoryId;
   /** Chaves originais juntadas a este produto (inclui a própria). */
   keys: string[];
   /** Nome no cupom e número de compras de cada chave original. */
@@ -139,9 +149,13 @@ export function buildProducts(
       });
     }
 
+    const autoCategory = categoryFromNcm(sorted.findLast((p) => p.ncm)?.ncm);
+
     return {
       productKey,
       name: overrides.get(productKey)?.name ?? last.description,
+      category: overrides.get(productKey)?.category ?? autoCategory,
+      autoCategory,
       receiptName: last.description,
       keys: [...sources.keys()],
       sources: [...sources.values()],

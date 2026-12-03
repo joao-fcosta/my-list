@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { PriceChart } from "@/components/charts";
-import { AddToListButton, MergePicker } from "@/components/ProductTools";
+import { AddToListButton, CategoryPicker, MergePicker } from "@/components/ProductTools";
+import { categoryLabel } from "@/lib/categories";
 import { BackIcon } from "@/components/icons";
 import { createUserClient } from "@/lib/supabase/server";
 import { loadCatalog } from "@/lib/data";
@@ -40,7 +41,10 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
       <header className="header" style={{ marginBottom: 16 }}>
         <div>
           <h1>{product.name}</h1>
-          {renamed && <p className="muted small">No cupom: {product.receiptName}</p>}
+          <p className="muted small">
+            <span className="badge">{categoryLabel(product.category)}</span>
+            {renamed && ` No cupom: ${product.receiptName}`}
+          </p>
         </div>
       </header>
 
@@ -139,6 +143,17 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
         <div className="section-head" style={{ marginBottom: 0 }}>
           <h2>Organizar</h2>
         </div>
+        <details className="card disclosure">
+          <summary>Categoria: {categoryLabel(product.category)}</summary>
+          <div className="body">
+            <CategoryPicker
+              productKey={product.productKey}
+              value={product.category}
+              auto={product.autoCategory}
+              isManual={catalog.overrides.get(product.productKey)?.category != null}
+            />
+          </div>
+        </details>
         <details className="card disclosure">
           <summary>Renomear</summary>
           <form action={renameProduct.bind(null, product.productKey)} className="body stack">

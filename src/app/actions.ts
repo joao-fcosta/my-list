@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient, createUserClient } from "@/lib/supabase/server";
 import { fetchXml, parseQr, parseXml, ReceiptError } from "@/lib/nfce";
+import { isCategory } from "@/lib/categories";
 
 async function requireUser() {
   return (await createUserClient()) ?? redirect("/login");
@@ -48,29 +49,48 @@ export async function importReceipt(
   }
 }
 
-export type NewListItem = { product_key: string; name: string; quantity: number; unit: string };
+export type NewListItem = {
+  product_key: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  /** Id gerado no aparelho (lista offline); sem ele, o banco gera. */
+  id?: string;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function addProducts(items: NewListItem[]) {
   const supabase = await requireUser();
-  const rows = items.map(({ product_key, name, quantity, unit }) => ({
+  const row = ({ product_key, name, quantity, unit }: NewListItem) => ({
     product_key,
     name,
     quantity,
     unit,
     checked: false,
-  }));
-  const { error } = await supabase
-    .from("list_items")
-    .upsert(rows, { onConflict: "user_id,product_key" });
-  if (error) throw error;
+  });
+  // Com id: o item do banco passa a usar o id do aparelho, para as próximas mudanças acharem ele.
+  const withId = items.filter((i) => i.id && UUID.test(i.id)).map((i) => ({ ...row(i), id: i.id }));
+  const withoutId = items.filter((i) => !i.id || !UUID.test(i.id)).map(row);
+  for (const rows of [withId, withoutId]) {
+    if (!rows.length) continue;
+    const { error } = await supabase
+      .from("list_items")
+      .upsert(rows, { onConflict: "user_id,product_key" });
+    if (error) throw error;
+  }
   revalidatePath("/");
 }
 
-export async function addManual(rawName: string) {
+export async function addManual(rawName: string, id?: string) {
   const supabase = await requireUser();
   const name = rawName.trim().slice(0, 200);
   if (!name) return;
-  const { error } = await supabase.from("list_items").insert({ name });
+  // Reenvio da fila offline: se o item já foi gravado, não duplica.
+  const { error } =
+    id && UUID.test(id)
+      ? await supabase.from("list_items").upsert({ id, name }, { ignoreDuplicates: true })
+      : await supabase.from("list_items").insert({ name });
   if (error) throw error;
   revalidatePath("/");
 }
@@ -89,11 +109,26 @@ export async function removeItem(id: string) {
   revalidatePath("/");
 }
 
-export async function clearChecked() {
+/** Remove os itens marcados que o aparelho estava vendo. */
+export async function clearChecked(ids: string[]) {
   const supabase = await requireUser();
-  const { error } = await supabase.from("list_items").delete().eq("checked", true);
+  const valid = ids.filter((id) => UUID.test(id));
+  if (!valid.length) return;
+  const { error } = await supabase.from("list_items").delete().in("id", valid);
   if (error) throw error;
   revalidatePath("/");
+}
+
+/** "auto" volta a usar a categoria do código fiscal. */
+export async function setCategory(productKey: string, category: string) {
+  const supabase = await requireUser();
+  const value = category === "auto" ? null : category;
+  if (value !== null && !isCategory(value)) throw new Error("Categoria inválida");
+  const { error } = await supabase
+    .from("product_overrides")
+    .upsert({ product_key: productKey, category: value }, { onConflict: "user_id,product_key" });
+  if (error) throw error;
+  revalidatePath("/", "layout");
 }
 
 /** Nome vazio volta a usar o nome do cupom. */

@@ -13,6 +13,7 @@ const toSuggestion = (p: Product): Suggestion => ({
   name: p.name,
   quantity: p.quantity,
   unit: p.unit,
+  category: p.category,
   unitPrice: p.lastUnitPrice,
   detail:
     `comprado ${ago(p.daysSince)}` +
@@ -21,6 +22,7 @@ const toSuggestion = (p: Product): Suggestion => ({
 });
 
 export default async function ListPage() {
+  const renderedAt = Date.now();
   const supabase = (await createUserClient()) ?? redirect("/login");
   const [catalog, list] = await Promise.all([
     loadCatalog(supabase),
@@ -37,6 +39,7 @@ export default async function ListPage() {
       quantity: row.quantity,
       unit: row.unit,
       checked: row.checked,
+      category: product?.category ?? "outros",
       price: product ? product.lastUnitPrice * row.quantity : null,
     };
   });
@@ -62,7 +65,7 @@ export default async function ListPage() {
         </form>
       </header>
 
-      <ShoppingList items={items} due={due.map(toSuggestion)} known={byFrequency.map(toSuggestion)} />
+      <ShoppingList items={items} renderedAt={renderedAt} due={due.map(toSuggestion)} known={byFrequency.map(toSuggestion)} />
 
       {catalog.products.length === 0 && (
         <p style={{ marginTop: 16 }}>

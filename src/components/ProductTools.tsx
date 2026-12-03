@@ -2,18 +2,29 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { addProducts, deleteReceipt, mergeProducts, type NewListItem } from "@/app/actions";
+import { addProducts, deleteReceipt, mergeProducts, setCategory, type NewListItem } from "@/app/actions";
+import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { CheckIcon, ChevronIcon, PlusIcon } from "./icons";
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export type ProductRow = { productKey: string; name: string; detail: string; href: string };
+export type ProductRow = {
+  productKey: string;
+  name: string;
+  detail: string;
+  href: string;
+  category?: string;
+};
 
-/** Lista de produtos com busca. */
+/** Lista de produtos com busca e filtro por categoria. */
 export function ProductBrowser({ products }: { products: ProductRow[] }) {
   const [text, setText] = useState("");
+  const [category, setCategoryFilter] = useState<string | null>(null);
   const q = fold(text.trim());
-  const shown = q ? products.filter((p) => fold(p.name).includes(q)) : products;
+  const present = CATEGORIES.filter((c) => products.some((p) => p.category === c.id));
+  const shown = products.filter(
+    (p) => (!q || fold(p.name).includes(q)) && (!category || p.category === category),
+  );
 
   return (
     <>
@@ -24,6 +35,23 @@ export function ProductBrowser({ products }: { products: ProductRow[] }) {
         placeholder="Buscar produto"
         aria-label="Buscar produto"
       />
+      {present.length > 1 && (
+        <div className="chips" role="group" aria-label="Filtrar por categoria">
+          <button className={category === null ? "chip on" : "chip"} onClick={() => setCategoryFilter(null)}>
+            Todas
+          </button>
+          {present.map((c) => (
+            <button
+              key={c.id}
+              className={category === c.id ? "chip on" : "chip"}
+              aria-pressed={category === c.id}
+              onClick={() => setCategoryFilter(category === c.id ? null : c.id)}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
       {shown.length > 0 ? (
         <ul className="list card" style={{ marginTop: 12 }}>
           {shown.map((p) => (
@@ -131,6 +159,54 @@ export function AddToListButton({
       {state === "done" ? <CheckIcon /> : <PlusIcon />}
       {state === "done" ? "Na lista" : state === "error" ? "Erro, tentar de novo" : label}
     </button>
+  );
+}
+
+/** Troca a categoria; "auto" volta à categoria do código fiscal. */
+export function CategoryPicker({
+  productKey,
+  value,
+  auto,
+  isManual,
+}: {
+  productKey: string;
+  value: string;
+  auto: string;
+  isManual: boolean;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState(false);
+  return (
+    <label className="stack">
+      <span className="muted small">
+        {isManual ? "Escolhida por você" : "Pelo código fiscal do cupom"}
+        {pending && " · salvando…"}
+        {error && <span className="error"> · não consegui salvar</span>}
+      </span>
+      <select
+        className="select"
+        defaultValue={isManual ? value : "auto"}
+        disabled={pending}
+        onChange={(e) => {
+          const next = e.target.value;
+          setError(false);
+          startTransition(async () => {
+            try {
+              await setCategory(productKey, next);
+            } catch {
+              setError(true);
+            }
+          });
+        }}
+      >
+        <option value="auto">Automática ({categoryLabel(auto)})</option>
+        {CATEGORIES.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

@@ -4,6 +4,8 @@ import { Nav } from "@/components/Nav";
 import { ColumnChart, type Column } from "@/components/charts";
 import { ChevronIcon } from "@/components/icons";
 import { createUserClient } from "@/lib/supabase/server";
+import { loadCatalog } from "@/lib/data";
+import { categoryLabel, categoryOrder } from "@/lib/categories";
 import { date, money, month, monthKey, monthShort } from "@/lib/format";
 
 /** "2026-12" → "2026-11". */
@@ -14,10 +16,13 @@ function previousMonth(key: string) {
 
 export default async function SpendingPage() {
   const supabase = (await createUserClient()) ?? redirect("/login");
-  const { data, error } = await supabase
-    .from("receipts")
-    .select("id, store_name, issued_at, total, receipt_items(count)")
-    .order("issued_at", { ascending: false });
+  const [{ data, error }, catalog] = await Promise.all([
+    supabase
+      .from("receipts")
+      .select("id, store_name, issued_at, total, receipt_items(count)")
+      .order("issued_at", { ascending: false }),
+    loadCatalog(supabase),
+  ]);
   if (error) throw error;
 
   const totals = new Map<string, { total: number; count: number }>();
@@ -59,6 +64,20 @@ export default async function SpendingPage() {
   const storeMax = Math.max(...topStores.map(([, v]) => v), 1);
   const grandTotal = data.reduce((s, r) => s + r.total, 0);
 
+  // Por categoria: mês atual, ou o último mês com compras.
+  const categoryMonth = totals.has(thisMonth) ? thisMonth : data.length ? monthKey(data[0].issued_at) : thisMonth;
+  const byCategory = new Map<string, number>();
+  for (const p of catalog.products) {
+    for (const h of p.history) {
+      if (monthKey(h.issuedAt) === categoryMonth) {
+        byCategory.set(p.category, (byCategory.get(p.category) ?? 0) + h.total);
+      }
+    }
+  }
+  const categories = [...byCategory].sort((a, b) => b[1] - a[1] || categoryOrder(a[0]) - categoryOrder(b[0]));
+  const categoryTotal = categories.reduce((s, [, v]) => s + v, 0);
+  const categoryMax = Math.max(...categories.map(([, v]) => v), 1);
+
   const months = new Map<string, typeof data>();
   for (const r of data) {
     const k = monthKey(r.issued_at);
@@ -98,6 +117,33 @@ export default async function SpendingPage() {
               </div>
               <div className="card pad">
                 <ColumnChart data={columns} ariaLabel="Gasto por mês" />
+              </div>
+            </section>
+          )}
+
+          {categories.length > 0 && (
+            <section className="section">
+              <div className="section-head">
+                <h2>Por categoria</h2>
+                <span className="muted small">
+                  {categoryMonth === thisMonth ? "este mês" : month(`${categoryMonth}-15T12:00:00Z`)}
+                </span>
+              </div>
+              <div className="card pad hbar">
+                {categories.map(([id, value]) => (
+                  <div className="hbar-row" key={id}>
+                    <div className="row small">
+                      <span className="grow">{categoryLabel(id)}</span>
+                      <span className="num">{money(value)}</span>
+                      <span className="muted num" style={{ width: 40, textAlign: "right" }}>
+                        {Math.round((value / categoryTotal) * 100)}%
+                      </span>
+                    </div>
+                    <div className="hbar-track">
+                      <div className="hbar-fill" style={{ width: `${(value / categoryMax) * 100}%` }} />
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           )}

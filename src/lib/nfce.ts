@@ -7,6 +7,8 @@ export type ReceiptItem = {
   line: number;
   productKey: string;
   ean: string | null;
+  /** Código fiscal do produto, usado para a categoria. */
+  ncm: string | null;
   description: string;
   quantity: number;
   unit: string;
@@ -128,6 +130,7 @@ export function parseXml(xml: string, expectedKey: string): Receipt {
         // cProd é código interno de cada loja, então não serve para comparar mercados.
         productKey: ean ? `ean:${ean}` : `nome:${normalize(prod.xProd)}`,
         ean,
+        ncm: /^\d{2,8}$/.test(prod.NCM ?? "") ? prod.NCM : null,
         description: prod.xProd,
         quantity: Number(prod.qCom),
         unit: String(prod.uCom).toUpperCase(),

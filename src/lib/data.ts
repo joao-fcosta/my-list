@@ -9,7 +9,7 @@ async function loadPurchases(supabase: SupabaseClient): Promise<Purchase[]> {
     const { data, error } = await supabase
       .from("receipt_items")
       .select(
-        "product_key, description, quantity, unit, total, receipts!inner(id, issued_at, store_name)",
+        "product_key, ncm, description, quantity, unit, total, receipts!inner(id, issued_at, store_name)",
       )
       .order("id")
       .range(from, from + PAGE - 1);
@@ -17,6 +17,7 @@ async function loadPurchases(supabase: SupabaseClient): Promise<Purchase[]> {
     for (const row of data as any[]) {
       purchases.push({
         productKey: row.product_key,
+        ncm: row.ncm,
         description: row.description,
         quantity: row.quantity,
         unit: row.unit,
@@ -33,10 +34,13 @@ async function loadPurchases(supabase: SupabaseClient): Promise<Purchase[]> {
 async function loadOverrides(supabase: SupabaseClient): Promise<Overrides> {
   const { data, error } = await supabase
     .from("product_overrides")
-    .select("product_key, name, merged_into");
+    .select("product_key, name, merged_into, category");
   if (error) throw error;
   return new Map(
-    data.map((o) => [o.product_key, { name: o.name, mergedInto: o.merged_into }]),
+    data.map((o) => [
+      o.product_key,
+      { name: o.name, mergedInto: o.merged_into, category: o.category },
+    ]),
   );
 }
 
