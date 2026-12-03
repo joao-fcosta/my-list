@@ -75,7 +75,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .icon-button { width: 44px; padding: 0; flex: none; }
 .block { width: 100%; }
 
-input[type="text"], input[type="url"], input[type="search"] {
+input[type="text"], input[type="url"], input[type="search"], input[type="email"] {
   width: 100%; min-height: 48px; padding: 12px 14px;
   border: 1px solid var(--line); border-radius: 12px;
   background: var(--card); color: var(--text); font: inherit;
@@ -250,3 +250,7 @@ details > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: 0.01ms !important; }
 }
+
+/* Compartilhar lista */
+.members { border: 1px solid var(--line); border-radius: 12px; }
+.members > li { padding-left: 14px; padding-right: 4px; }

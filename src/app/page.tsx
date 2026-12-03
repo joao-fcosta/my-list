@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { ShoppingList, type ListItem, type Suggestion } from "@/components/ShoppingList";
 import { createUserClient } from "@/lib/supabase/server";
-import { loadBudget, loadCatalog, spentSince } from "@/lib/data";
+import { loadBudget, loadCatalog, loadSharing, spentSince } from "@/lib/data";
+import { ListSharing } from "@/components/ListSharing";
 import { monthStartIso } from "@/lib/budget";
 import type { StorePrices } from "@/lib/compare";
 import type { Product } from "@/lib/catalog";
@@ -26,12 +27,14 @@ const toSuggestion = (p: Product): Suggestion => ({
 export default async function ListPage() {
   const renderedAt = Date.now();
   const supabase = (await createUserClient()) ?? redirect("/login");
-  const [catalog, list, budget, spent] = await Promise.all([
+  const [catalog, list, budget, spent, sharing] = await Promise.all([
     loadCatalog(supabase),
     supabase.from("list_items").select("*").order("created_at"),
     loadBudget(supabase),
     spentSince(supabase, monthStartIso()),
+    loadSharing(supabase),
   ]);
+  const shared = sharing.owner !== null || sharing.members.length > 0;
   if (list.error) throw list.error;
 
   const items: ListItem[] = list.data.map((row) => {
@@ -68,9 +71,13 @@ export default async function ListPage() {
         <div>
           <h1>Minha lista</h1>
           <p className="muted">
-            {catalog.products.length > 0
-              ? `${catalog.products.length} produtos conhecidos`
-              : "Comece escaneando um cupom"}
+            {sharing.owner
+              ? `Lista de ${sharing.owner}`
+              : sharing.members.length > 0
+                ? `Compartilhada com ${sharing.members.join(", ")}`
+                : catalog.products.length > 0
+                  ? `${catalog.products.length} produtos conhecidos`
+                  : "Comece escaneando um cupom"}
           </p>
         </div>
         <form action={signOut}>
@@ -86,6 +93,7 @@ export default async function ListPage() {
         storePrices={storePrices}
         priceUps={priceUps}
         budget={budget !== null ? { limit: budget, spent } : null}
+        live={shared}
       />
 
       {catalog.products.length === 0 && (
@@ -95,6 +103,7 @@ export default async function ListPage() {
           </Link>
         </p>
       )}
+      <ListSharing owner={sharing.owner} members={sharing.members} />
       <Nav current="/" />
     </main>
   );

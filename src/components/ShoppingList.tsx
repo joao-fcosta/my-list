@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { browserClient } from "@/lib/supabase/client";
 import { addManual, addProducts, clearChecked, removeItem, setChecked } from "@/app/actions";
 import { categoryLabel, categoryOrder } from "@/lib/categories";
 import { compareStores, type StorePrices } from "@/lib/compare";
@@ -71,6 +73,7 @@ export function ShoppingList({
   storePrices,
   priceUps,
   budget,
+  live,
 }: {
   items: ListItem[];
   /** Quando o servidor montou `items`, para saber se a cópia do aparelho é mais nova. */
@@ -82,7 +85,10 @@ export function ShoppingList({
   priceUps: Record<string, number>;
   /** Orçamento do mês e quanto já foi gasto nele. */
   budget: { limit: number; spent: number } | null;
+  /** Lista compartilhada: atualiza quando a outra pessoa mexe. */
+  live: boolean;
 }) {
+  const router = useRouter();
   const [base, setBase] = useState(items);
   const [queue, setQueue] = useState<Queued[]>([]);
   const [ready, setReady] = useState(false);
@@ -94,6 +100,8 @@ export function ShoppingList({
   const lastRender = useRef(renderedAt);
 
   const shown = queue.reduce(apply, base);
+  const shownIds = useRef(new Set<string>());
+  shownIds.current = new Set(shown.map((i) => i.id));
 
   // Ao abrir: usa a cópia do aparelho se ela for mais nova que a do servidor
   // (página aberta sem internet) e retoma a fila pendente.
@@ -173,6 +181,35 @@ export function ShoppingList({
       document.removeEventListener("visibilitychange", retry);
     };
   }, [ready, flush]);
+
+  // Lista compartilhada: recarrega quando alguém muda um item, e ao voltar para o app
+  // (o celular derruba a conexão em segundo plano).
+  useEffect(() => {
+    if (!live) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => router.refresh(), 400);
+    };
+    const supabase = browserClient();
+    const channel = supabase
+      .channel("lista")
+      .on("postgres_changes", { event: "*", schema: "public", table: "list_items" }, (payload) => {
+        // Exclusões chegam de todas as listas (o banco não filtra); só importa se o item estava aqui.
+        if (payload.eventType === "DELETE" && !shownIds.current.has(String(payload.old.id))) return;
+        refresh();
+      })
+      .subscribe();
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [live, router]);
 
   function run(op: Op) {
     setFailed(null);

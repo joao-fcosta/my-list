@@ -57,6 +57,26 @@ export async function spentSince(supabase: SupabaseClient, since: string): Promi
   return data.reduce((sum, r) => sum + Number(r.total), 0);
 }
 
+export type Sharing = {
+  /** E-mail de quem convidou, se o usuário está usando a lista de outra pessoa. */
+  owner: string | null;
+  /** E-mails convidados para a lista do usuário. */
+  members: string[];
+};
+
+export async function loadSharing(supabase: SupabaseClient): Promise<Sharing> {
+  const [{ data: auth }, { data, error }] = await Promise.all([
+    supabase.auth.getClaims(),
+    supabase.from("list_shares").select("owner_email, email").order("created_at"),
+  ]);
+  if (error) throw error;
+  const me = String(auth?.claims.email ?? "").toLowerCase();
+  return {
+    owner: data.find((r) => r.email === me)?.owner_email ?? null,
+    members: data.filter((r) => r.email !== me).map((r) => r.email),
+  };
+}
+
 export type Catalog = {
   products: Product[];
   overrides: Overrides;

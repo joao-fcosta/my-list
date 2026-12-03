@@ -132,6 +132,50 @@ export async function setBudget(form: FormData) {
   revalidatePath("/", "layout");
 }
 
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Convida alguém (pelo e-mail da conta Google) para ver e editar a lista. */
+export async function shareList(rawEmail: string): Promise<{ error?: string }> {
+  const supabase = await requireUser();
+  const email = rawEmail.trim().toLowerCase();
+  if (!EMAIL.test(email) || email.length > 200) return { error: "Digite um e-mail válido." };
+  const { data: auth } = await supabase.auth.getClaims();
+  if (email === String(auth?.claims.email ?? "").toLowerCase()) {
+    return { error: "Esse é o seu e-mail." };
+  }
+  const { error } = await supabase.from("list_shares").insert({ email });
+  if (error?.code === "23505") return { error: "Esse e-mail já foi convidado." };
+  if (error?.code === "42501") return { error: "Quem está usando a lista de outra pessoa não pode convidar." };
+  if (error) throw error;
+  revalidatePath("/");
+  return {};
+}
+
+/** Dono tira alguém da lista. */
+export async function unshareList(email: string) {
+  const supabase = await requireUser();
+  const { data: auth } = await supabase.auth.getClaims();
+  const { error } = await supabase
+    .from("list_shares")
+    .delete()
+    .eq("owner_id", String(auth?.claims.sub))
+    .eq("email", email.toLowerCase());
+  if (error) throw error;
+  revalidatePath("/");
+}
+
+/** Convidado volta para a própria lista. */
+export async function leaveList() {
+  const supabase = await requireUser();
+  const { data: auth } = await supabase.auth.getClaims();
+  const { error } = await supabase
+    .from("list_shares")
+    .delete()
+    .eq("email", String(auth?.claims.email ?? "").toLowerCase());
+  if (error) throw error;
+  revalidatePath("/");
+}
+
 /** "auto" volta a usar a categoria do código fiscal. */
 export async function setCategory(productKey: string, category: string) {
   const supabase = await requireUser();
