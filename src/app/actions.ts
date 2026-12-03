@@ -66,14 +66,9 @@ export async function addProducts(items: NewListItem[]) {
   revalidatePath("/");
 }
 
-export async function addAndOpenList(items: NewListItem[]) {
-  await addProducts(items);
-  redirect("/");
-}
-
-export async function addManual(form: FormData) {
+export async function addManual(rawName: string) {
   const supabase = await requireUser();
-  const name = String(form.get("name") ?? "").trim().slice(0, 200);
+  const name = rawName.trim().slice(0, 200);
   if (!name) return;
   const { error } = await supabase.from("list_items").insert({ name });
   if (error) throw error;
@@ -99,4 +94,41 @@ export async function clearChecked() {
   const { error } = await supabase.from("list_items").delete().eq("checked", true);
   if (error) throw error;
   revalidatePath("/");
+}
+
+/** Nome vazio volta a usar o nome do cupom. */
+export async function renameProduct(productKey: string, form: FormData) {
+  const supabase = await requireUser();
+  const name = String(form.get("name") ?? "").trim().slice(0, 120) || null;
+  const { error } = await supabase
+    .from("product_overrides")
+    .upsert({ product_key: productKey, name }, { onConflict: "user_id,product_key" });
+  if (error) throw error;
+  revalidatePath("/", "layout");
+}
+
+export async function mergeProducts(source: string, target: string) {
+  const supabase = await requireUser();
+  const { error } = await supabase.rpc("merge_products", { source, target });
+  if (error) throw error;
+  revalidatePath("/", "layout");
+  redirect(`/produtos/${encodeURIComponent(target)}`);
+}
+
+export async function unmergeProduct(productKey: string) {
+  const supabase = await requireUser();
+  const { error } = await supabase
+    .from("product_overrides")
+    .update({ merged_into: null })
+    .eq("product_key", productKey);
+  if (error) throw error;
+  revalidatePath("/", "layout");
+}
+
+export async function deleteReceipt(id: string) {
+  const supabase = await requireUser();
+  const { error } = await supabase.from("receipts").delete().eq("id", id);
+  if (error) throw error;
+  revalidatePath("/", "layout");
+  redirect("/compras");
 }

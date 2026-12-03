@@ -1,3 +1,4 @@
+import { ListIcon } from "@/components/icons";
 import { signIn } from "../actions";
 
 export default async function LoginPage({
@@ -8,8 +9,13 @@ export default async function LoginPage({
   const { erro } = await searchParams;
   return (
     <main className="login">
+      <div className="logo">
+        <ListIcon size={36} />
+      </div>
       <h1>Minha lista</h1>
-      <p className="muted">Escaneie o cupom fiscal e monte a próxima compra.</p>
+      <p className="muted" style={{ maxWidth: 300 }}>
+        Escaneie o cupom fiscal e deixe a próxima compra pronta.
+      </p>
       {erro && (
         <p className="error" role="alert">
           {erro === "acesso"
@@ -17,7 +23,7 @@ export default async function LoginPage({
             : "Não consegui entrar. Tente de novo."}
         </p>
       )}
-      <form action={signIn}>
+      <form action={signIn} style={{ marginTop: 12 }}>
         <button className="primary">Entrar com Google</button>
       </form>
     </main>

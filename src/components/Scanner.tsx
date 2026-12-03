@@ -73,34 +73,53 @@ export function Scanner() {
 
   return (
     <div className="stack">
-      <video ref={video} muted playsInline hidden={noCamera} />
+      <div className="scanner" hidden={noCamera}>
+        <video ref={video} muted playsInline />
+      </div>
       {noCamera && (
-        <p className="muted">
-          Câmera indisponível. Libere o acesso no navegador ou use uma das opções abaixo.
-        </p>
+        <div className="card empty">
+          <p>Câmera indisponível.</p>
+          <p className="muted small">Libere o acesso à câmera no navegador ou use uma das opções abaixo.</p>
+        </div>
       )}
       <div aria-live="polite">
-        {busy && <p>Baixando o cupom na SEFAZ…</p>}
-        {error && <p className="error">{error}</p>}
+        {busy && (
+          <div className="card status">
+            <span className="spinner" aria-hidden />
+            <span>Baixando o cupom na SEFAZ…</span>
+          </div>
+        )}
+        {error && (
+          <div className="card status">
+            <span className="grow error">{error}</span>
+            {!noCamera && <button className="soft" onClick={start}>Tentar de novo</button>}
+          </div>
+        )}
       </div>
-      {error && !noCamera && <button onClick={start}>Escanear de novo</button>}
 
-      <label className="stack">
-        <span className="muted">Usar uma foto do QR code</span>
-        <input
-          type="file"
-          accept="image/*"
-          disabled={busy}
-          onChange={(e) => scanPhoto(e.target.files?.[0])}
-        />
-      </label>
-      <form
-        className="row"
-        action={(form) => submit(String(form.get("url") ?? ""))}
-      >
-        <input type="url" name="url" placeholder="Ou cole o link do cupom" aria-label="Link do cupom" required />
-        <button disabled={busy}>Importar</button>
-      </form>
+      <p className="muted small" style={{ textAlign: "center" }}>
+        Aponte para o QR code no fim do cupom.
+      </p>
+
+      <details className="card disclosure">
+        <summary>Outras formas de importar</summary>
+        <div className="body stack">
+          <label className="button block" aria-disabled={busy}>
+            Escolher foto do QR code
+            <input
+              type="file"
+              accept="image/*"
+              className="visually-hidden"
+              disabled={busy}
+              onChange={(e) => scanPhoto(e.target.files?.[0])}
+            />
+          </label>
+          <form className="row" action={(form) => submit(String(form.get("url") ?? ""))}>
+            <input type="url" name="url" placeholder="Colar link do cupom" aria-label="Link do cupom" required />
+            <button className="primary" disabled={busy}>Importar</button>
+          </form>
+        </div>
+      </details>
     </div>
   );
 }

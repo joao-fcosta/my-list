@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseQr, parseXml } from "./nfce";
-import { buildProducts, type Purchase } from "./suggestions";
+import { buildProducts, resolveKey, type Overrides, type Purchase } from "./catalog";
 
 const KEY = "17261212345678000195650010000012341000012345";
 const qr = (p: string) => `https://www.sefaz.to.gov.br/nfce/qrcode?p=${p}`;
@@ -54,24 +54,66 @@ describe("parseXml", () => {
 });
 
 describe("buildProducts", () => {
-  const buy = (issuedAt: string, quantity = 1, total = 5): Purchase => ({
+  const buy = (
+    issuedAt: string,
+    quantity = 1,
+    total = 5,
+    extra: Partial<Purchase> = {},
+  ): Purchase => ({
     productKey: "ean:1", description: "LEITE", unit: "UN", quantity, total, issuedAt,
+    store: "MERCADO A", receiptId: issuedAt, ...extra,
   });
   const now = new Date("2026-12-02T12:00:00-03:00");
+  const none: Overrides = new Map();
 
   it("sugere repor quando o intervalo médio está perto de vencer", () => {
-    const [p] = buildProducts([buy("2026-11-04T10:00:00-03:00"), buy("2026-11-18T10:00:00-03:00", 2, 12)], now);
-    expect(p).toMatchObject({ interval: 14, daysSince: 14, due: true, lastUnitPrice: 6 });
+    const [p] = buildProducts([buy("2026-11-04T10:00:00-03:00"), buy("2026-11-18T10:00:00-03:00", 2, 12)], none, now);
+    expect(p).toMatchObject({ interval: 14, daysSince: 14, due: true, lastUnitPrice: 6, minUnitPrice: 5, totalSpent: 17, timesBought: 2 });
   });
 
   it("não sugere antes da hora nem com uma compra só", () => {
-    expect(buildProducts([buy("2026-11-01T10:00:00-03:00")], now)[0].due).toBe(false);
+    expect(buildProducts([buy("2026-11-01T10:00:00-03:00")], none, now)[0].due).toBe(false);
     const recent = [buy("2026-11-16T10:00:00-03:00"), buy("2026-11-30T10:00:00-03:00")];
-    expect(buildProducts(recent, now)[0].due).toBe(false);
+    expect(buildProducts(recent, none, now)[0].due).toBe(false);
   });
 
   it("soma linhas do mesmo dia local como uma compra", () => {
-    const [p] = buildProducts([buy("2026-12-01T20:00:00-03:00"), buy("2026-12-01T22:30:00-03:00", 2)], now);
-    expect(p).toMatchObject({ interval: null, quantity: 3, daysSince: 1 });
+    const [p] = buildProducts([buy("2026-12-01T20:00:00-03:00"), buy("2026-12-01T22:30:00-03:00", 2)], none, now);
+    expect(p).toMatchObject({ interval: null, quantity: 3, daysSince: 1, timesBought: 1 });
+  });
+
+  it("junta produtos, usa o nome escolhido e compara mercados", () => {
+    const overrides: Overrides = new Map([
+      ["nome:LEITE INTEGRAL", { name: null, mergedInto: "ean:1" }],
+      ["ean:1", { name: "Leite", mergedInto: null }],
+    ]);
+    const products = buildProducts(
+      [
+        buy("2026-11-01T10:00:00-03:00", 1, 6),
+        buy("2026-11-15T10:00:00-03:00", 1, 5, { productKey: "nome:LEITE INTEGRAL", description: "LEITE INTEGRAL", store: "MERCADO B" }),
+      ],
+      overrides,
+      now,
+    );
+    expect(products).toHaveLength(1);
+    expect(products[0]).toMatchObject({ productKey: "ean:1", name: "Leite", receiptName: "LEITE INTEGRAL", interval: 14 });
+    expect(products[0].stores.map((s) => [s.store, s.unitPrice])).toEqual([["MERCADO B", 5], ["MERCADO A", 6]]);
+    expect(products[0].sources.map((s) => s.key)).toEqual(["ean:1", "nome:LEITE INTEGRAL"]);
+  });
+});
+
+describe("resolveKey", () => {
+  it("segue junções em cadeia e não trava em ciclo", () => {
+    const chain: Overrides = new Map([
+      ["a", { name: null, mergedInto: "b" }],
+      ["b", { name: null, mergedInto: "c" }],
+    ]);
+    expect(resolveKey("a", chain)).toBe("c");
+    expect(resolveKey("z", chain)).toBe("z");
+    const loop: Overrides = new Map([
+      ["a", { name: null, mergedInto: "b" }],
+      ["b", { name: null, mergedInto: "a" }],
+    ]);
+    expect(["a", "b"]).toContain(resolveKey("a", loop));
   });
 });

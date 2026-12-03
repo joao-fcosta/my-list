@@ -45,4 +45,5 @@ insert into public.allowed_emails values ('pessoa@gmail.com');  -- sempre em min
 - **Hora de repor** mostra produtos comprados em pelo menos dois dias diferentes, quando já passou
   cerca de 85% do intervalo médio entre as compras.
 - A estimativa usa o último preço pago por cada produto.
-- Produtos são reconhecidos pelo código de barras; sem ele, pela descrição no cupom.
+- Produtos são reconhecidos pelo código de barras; sem ele, pela descrição no cupom. Na página
+  de cada produto dá para renomear e juntar produtos iguais que vieram com nomes diferentes.

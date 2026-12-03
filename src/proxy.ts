@@ -34,5 +34,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Ícones e manifest ficam públicos para o celular conseguir instalar o app.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon|app-icon/|manifest.webmanifest).*)"],
 };

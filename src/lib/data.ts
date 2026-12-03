@@ -1,14 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Purchase } from "./suggestions";
+import { buildProducts, type Overrides, type Product, type Purchase } from "./catalog";
 
 const PAGE = 1000; // limite padrão de linhas por consulta do Supabase
 
-export async function loadPurchases(supabase: SupabaseClient): Promise<Purchase[]> {
+async function loadPurchases(supabase: SupabaseClient): Promise<Purchase[]> {
   const purchases: Purchase[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from("receipt_items")
-      .select("product_key, description, quantity, unit, total, receipts!inner(issued_at)")
+      .select(
+        "product_key, description, quantity, unit, total, receipts!inner(id, issued_at, store_name)",
+      )
       .order("id")
       .range(from, from + PAGE - 1);
     if (error) throw error;
@@ -20,8 +22,39 @@ export async function loadPurchases(supabase: SupabaseClient): Promise<Purchase[
         unit: row.unit,
         total: row.total,
         issuedAt: row.receipts.issued_at,
+        store: row.receipts.store_name,
+        receiptId: row.receipts.id,
       });
     }
     if (data.length < PAGE) return purchases;
   }
+}
+
+async function loadOverrides(supabase: SupabaseClient): Promise<Overrides> {
+  const { data, error } = await supabase
+    .from("product_overrides")
+    .select("product_key, name, merged_into");
+  if (error) throw error;
+  return new Map(
+    data.map((o) => [o.product_key, { name: o.name, mergedInto: o.merged_into }]),
+  );
+}
+
+export type Catalog = {
+  products: Product[];
+  overrides: Overrides;
+  /** Produto (já resolvido pelas junções) de uma chave qualquer. */
+  find: (key: string | null) => Product | undefined;
+};
+
+export async function loadCatalog(supabase: SupabaseClient): Promise<Catalog> {
+  const [purchases, overrides] = await Promise.all([
+    loadPurchases(supabase),
+    loadOverrides(supabase),
+  ]);
+  const products = buildProducts(purchases, overrides);
+  const byKey = new Map<string, Product>();
+  for (const p of products) for (const k of p.keys) byKey.set(k, p);
+  for (const p of products) byKey.set(p.productKey, p);
+  return { products, overrides, find: (key) => (key ? byKey.get(key) : undefined) };
 }
