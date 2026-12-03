@@ -34,3 +34,5 @@ export const monthShort = (key: string) =>
 
 export const ago = (days: number) =>
   days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`;
+/** 0.183 → "18%". */
+export const percent = (v: number) => `${Math.round(Math.abs(v) * 100)}%`;

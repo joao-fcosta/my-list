@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseQr, parseXml } from "./nfce";
-import { buildProducts, resolveKey, type Overrides, type Purchase } from "./catalog";
+import { buildProducts, priceChangeOf, resolveKey, type Overrides, type PricePoint, type Purchase } from "./catalog";
 import { categoryFromNcm } from "./categories";
 import { apply, type ListItem, type Op } from "./listOps";
 import { compareStores } from "./compare";
@@ -230,5 +230,48 @@ describe("orçamento", () => {
     expect(parseAmount("R$ 900")).toBe(900);
     expect(parseAmount("0")).toBeUndefined();
     expect(parseAmount("1.2.3,4,5")).toBeUndefined();
+  });
+});
+
+describe("priceChangeOf", () => {
+  const point = (day: number, unitPrice: number, quantity = 1, unit = "UN"): PricePoint => ({
+    issuedAt: `2026-11-${String(day).padStart(2, "0")}T15:00:00Z`,
+    store: "A",
+    receiptId: String(day),
+    quantity,
+    unit,
+    unitPrice,
+    total: unitPrice * quantity,
+  });
+
+  it("compara a última compra com a mediana das anteriores", () => {
+    const c = priceChangeOf([point(1, 5), point(8, 6), point(15, 5.5), point(22, 6.6)])!;
+    expect(c.usual).toBe(5.5);
+    expect(c.last).toBeCloseTo(6.6);
+    expect(c.change).toBeCloseTo(0.2);
+    expect(c.alert).toBe("up");
+  });
+
+  it("avisa queda e ignora variações pequenas", () => {
+    expect(priceChangeOf([point(1, 10), point(8, 8.5)])!.alert).toBe("down");
+    expect(priceChangeOf([point(1, 10), point(8, 10.5)])!.alert).toBeNull();
+    // 20% mas só 4 centavos.
+    expect(priceChangeOf([point(1, 0.2), point(8, 0.24)])!.alert).toBeNull();
+  });
+
+  it("junta as linhas do mesmo dia e ignora outra unidade", () => {
+    const c = priceChangeOf([
+      point(1, 10, 1, "KG"),
+      point(8, 4, 1, "UN"),
+      point(15, 12, 1, "KG"),
+      point(15, 14, 1, "KG"),
+    ])!;
+    expect(c.usual).toBe(10);
+    expect(c.last).toBe(13);
+  });
+
+  it("precisa de pelo menos duas compras", () => {
+    expect(priceChangeOf([point(1, 5)])).toBeNull();
+    expect(priceChangeOf([point(1, 5), point(1, 7)])).toBeNull();
   });
 });

@@ -17,6 +17,7 @@ export default async function ProductsPage() {
       name: p.name,
       href: productHref(p.productKey),
       category: p.category,
+      priceChange: p.priceChange,
       detail:
         `${p.timesBought === 1 ? "comprado 1 vez" : `comprado ${p.timesBought} vezes`}` +
         ` · ${perUnit(p.lastUnitPrice, p.unit)}`,

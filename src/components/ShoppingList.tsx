@@ -5,6 +5,7 @@ import { addManual, addProducts, clearChecked, removeItem, setChecked } from "@/
 import { categoryLabel, categoryOrder } from "@/lib/categories";
 import { compareStores, type StorePrices } from "@/lib/compare";
 import { AlertIcon, CheckIcon, CloseIcon, PlusIcon } from "./icons";
+import { PriceTag } from "./PriceTag";
 import { apply, STORAGE_KEYS, type ListItem, type Op } from "@/lib/listOps";
 
 export type { ListItem };
@@ -68,6 +69,7 @@ export function ShoppingList({
   due,
   known,
   storePrices,
+  priceUps,
   budget,
 }: {
   items: ListItem[];
@@ -76,6 +78,8 @@ export function ShoppingList({
   due: Suggestion[];
   known: Suggestion[];
   storePrices: StorePrices;
+  /** Variação dos produtos que ficaram mais caros (productKey → 0,18 = 18%). */
+  priceUps: Record<string, number>;
   /** Orçamento do mês e quanto já foi gasto nele. */
   budget: { limit: number; spent: number } | null;
 }) {
@@ -232,6 +236,12 @@ export function ShoppingList({
             {num.format(item.quantity)} {item.unit.toLowerCase()}
             {item.price !== null && ` · ${brl.format(item.price)}`}
           </span>
+          {item.productKey && priceUps[item.productKey] !== undefined && (
+            <>
+              {" "}
+              <PriceTag change={{ alert: "up", change: priceUps[item.productKey] }} />
+            </>
+          )}
         </span>
       </button>
       <button

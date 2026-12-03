@@ -8,7 +8,9 @@ import { loadBudget, loadCatalog } from "@/lib/data";
 import { budgetStatus, projectMonth } from "@/lib/budget";
 import { setBudget } from "../actions";
 import { categoryLabel, categoryOrder } from "@/lib/categories";
-import { date, money, month, monthKey, monthShort } from "@/lib/format";
+import { date, money, month, monthKey, monthShort, perUnit } from "@/lib/format";
+import { productHref } from "@/lib/catalog";
+import { PriceTag } from "@/components/PriceTag";
 
 /** "2026-12" → "2026-11". */
 function previousMonth(key: string) {
@@ -82,6 +84,11 @@ export default async function SpendingPage() {
   const categories = [...byCategory].sort((a, b) => b[1] - a[1] || categoryOrder(a[0]) - categoryOrder(b[0]));
   const categoryTotal = categories.reduce((s, [, v]) => s + v, 0);
   const categoryMax = Math.max(...categories.map(([, v]) => v), 1);
+
+  // Produtos comprados nas últimas semanas que ficaram mais caros.
+  const priceUps = catalog.products
+    .filter((p) => p.priceChange?.alert === "up" && p.daysSince <= 45)
+    .sort((a, b) => b.priceChange!.change - a.priceChange!.change);
 
   const months = new Map<string, typeof data>();
   for (const r of data) {
@@ -166,6 +173,37 @@ export default async function SpendingPage() {
               <button className="primary">Salvar orçamento</button>
             </form>
           </details>
+
+          {priceUps.length > 0 && (
+            <section className="section">
+              <div className="section-head">
+                <h2>Preços que subiram</h2>
+                <span className="muted small">última compra × costume</span>
+              </div>
+              <ul className="list card">
+                {priceUps.slice(0, 5).map((p) => (
+                  <li key={p.productKey}>
+                    <Link className="item-link" href={productHref(p.productKey)}>
+                      <span className="grow">
+                        <span className="item-title">{p.name}</span>
+                        <br />
+                        <span className="muted small num">
+                          {perUnit(p.priceChange!.usual, p.unit)} → {perUnit(p.priceChange!.last, p.unit)}
+                        </span>
+                      </span>
+                      <PriceTag change={p.priceChange} />
+                      <ChevronIcon />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {priceUps.length > 5 && (
+                <p className="small" style={{ margin: "8px 4px 0" }}>
+                  <Link href="/produtos">Ver todos os {priceUps.length} em Produtos</Link>
+                </p>
+              )}
+            </section>
+          )}
 
           {columns.length > 1 && (
             <section className="section">

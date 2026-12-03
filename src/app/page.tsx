@@ -50,8 +50,11 @@ export default async function ListPage() {
 
   // Último preço de cada produto em cada mercado, para comparar onde a lista sai mais barata.
   const storePrices: StorePrices = {};
+  // Produtos cujo último preço subiu em relação ao de costume.
+  const priceUps: Record<string, number> = {};
   for (const p of catalog.products) {
     storePrices[p.productKey] = Object.fromEntries(p.stores.map((s) => [s.store, s.unitPrice]));
+    if (p.priceChange?.alert === "up") priceUps[p.productKey] = p.priceChange.change;
   }
 
   const byFrequency = [...catalog.products].sort((a, b) => b.timesBought - a.timesBought);
@@ -81,6 +84,7 @@ export default async function ListPage() {
         due={due.map(toSuggestion)}
         known={byFrequency.map(toSuggestion)}
         storePrices={storePrices}
+        priceUps={priceUps}
         budget={budget !== null ? { limit: budget, spent } : null}
       />
 

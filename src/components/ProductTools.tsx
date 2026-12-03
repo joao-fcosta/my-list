@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { addProducts, deleteReceipt, mergeProducts, setCategory, type NewListItem } from "@/app/actions";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
+import type { PriceChange } from "@/lib/catalog";
 import { CheckIcon, ChevronIcon, PlusIcon } from "./icons";
+import { PriceTag } from "./PriceTag";
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -14,16 +16,22 @@ export type ProductRow = {
   detail: string;
   href: string;
   category?: string;
+  priceChange?: PriceChange | null;
 };
 
 /** Lista de produtos com busca e filtro por categoria. */
 export function ProductBrowser({ products }: { products: ProductRow[] }) {
   const [text, setText] = useState("");
   const [category, setCategoryFilter] = useState<string | null>(null);
+  const [onlyUp, setOnlyUp] = useState(false);
   const q = fold(text.trim());
   const present = CATEGORIES.filter((c) => products.some((p) => p.category === c.id));
+  const upCount = products.filter((p) => p.priceChange?.alert === "up").length;
   const shown = products.filter(
-    (p) => (!q || fold(p.name).includes(q)) && (!category || p.category === category),
+    (p) =>
+      (!q || fold(p.name).includes(q)) &&
+      (!category || p.category === category) &&
+      (!onlyUp || p.priceChange?.alert === "up"),
   );
 
   return (
@@ -35,11 +43,22 @@ export function ProductBrowser({ products }: { products: ProductRow[] }) {
         placeholder="Buscar produto"
         aria-label="Buscar produto"
       />
-      {present.length > 1 && (
-        <div className="chips" role="group" aria-label="Filtrar por categoria">
-          <button className={category === null ? "chip on" : "chip"} onClick={() => setCategoryFilter(null)}>
+      {(present.length > 1 || upCount > 0) && (
+        <div className="chips" role="group" aria-label="Filtrar produtos">
+          <button
+            className={category === null && !onlyUp ? "chip on" : "chip"}
+            onClick={() => {
+              setCategoryFilter(null);
+              setOnlyUp(false);
+            }}
+          >
             Todas
           </button>
+          {upCount > 0 && (
+            <button className={onlyUp ? "chip on" : "chip"} aria-pressed={onlyUp} onClick={() => setOnlyUp(!onlyUp)}>
+              ↑ Preço subiu ({upCount})
+            </button>
+          )}
           {present.map((c) => (
             <button
               key={c.id}
@@ -60,7 +79,7 @@ export function ProductBrowser({ products }: { products: ProductRow[] }) {
                 <span className="grow">
                   <span className="item-title">{p.name}</span>
                   <br />
-                  <span className="muted small">{p.detail}</span>
+                  <span className="muted small">{p.detail}</span> <PriceTag change={p.priceChange} />
                 </span>
                 <ChevronIcon />
               </Link>

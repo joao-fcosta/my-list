@@ -5,10 +5,11 @@ import { PriceChart } from "@/components/charts";
 import { AddToListButton, CategoryPicker, MergePicker } from "@/components/ProductTools";
 import { categoryLabel } from "@/lib/categories";
 import { BackIcon } from "@/components/icons";
+import { PriceTag } from "@/components/PriceTag";
 import { createUserClient } from "@/lib/supabase/server";
 import { loadCatalog } from "@/lib/data";
 import { productHref } from "@/lib/catalog";
-import { ago, date, money, perUnit, qty, shortDate } from "@/lib/format";
+import { ago, date, money, percent, perUnit, qty, shortDate } from "@/lib/format";
 import { renameProduct, unmergeProduct } from "@/app/actions";
 
 export default async function ProductPage({ params }: { params: Promise<{ key: string }> }) {
@@ -30,6 +31,12 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
       detail: `${perUnit(p.lastUnitPrice, p.unit)} · ${p.keys[0].startsWith("ean:") ? "com código de barras" : "sem código de barras"}`,
     }));
   const history = [...product.history].reverse();
+  const change = product.priceChange;
+  const lastStore = product.history[product.history.length - 1].store;
+  // Onde ele saiu mais barato da última vez, se não foi onde acabou de comprar.
+  const cheaper = product.stores.find(
+    (s) => s.store !== lastStore && s.unit === product.unit && s.unitPrice < product.lastUnitPrice - 0.005,
+  );
 
   return (
     <main>
@@ -77,6 +84,23 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
       <p className="muted small" style={{ margin: "10px 4px 0" }}>
         Última compra {ago(product.daysSince)}.
       </p>
+
+      {change?.alert && (
+        <div className="card price-note" style={{ marginTop: 12 }} role="note">
+          <p>
+            <PriceTag change={change} />{" "}
+            <strong>{change.alert === "up" ? "O preço subiu" : "O preço caiu"}</strong>: você pagou{" "}
+            <span className="num">{perUnit(change.last, product.unit)}</span> na última compra, e costuma pagar{" "}
+            <span className="num">{perUnit(change.usual, product.unit)}</span> ({percent(change.change)}{" "}
+            {change.alert === "up" ? "a mais" : "a menos"}).
+          </p>
+          {change.alert === "up" && cheaper && (
+            <p className="muted small">
+              No {cheaper.store} saiu por {perUnit(cheaper.unitPrice, cheaper.unit)} em {date(cheaper.issuedAt)}.
+            </p>
+          )}
+        </div>
+      )}
 
       {product.history.length > 1 && (
         <section className="section">

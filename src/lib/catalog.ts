@@ -60,7 +60,47 @@ export type Product = {
   history: PricePoint[];
   /** Último preço pago em cada mercado, do mais barato ao mais caro. */
   stores: StorePrice[];
+  /** Último preço comparado com o de costume; null se ainda não dá para comparar. */
+  priceChange: PriceChange | null;
 };
+
+export type PriceChange = {
+  /** Preço unitário da última compra. */
+  last: number;
+  /** Mediana das até 5 compras anteriores (dias diferentes, mesma unidade). */
+  usual: number;
+  /** Variação relativa: 0,18 = 18% mais caro. */
+  change: number;
+  /** Subiu ou caiu o bastante para avisar (10% e pelo menos 5 centavos). */
+  alert: "up" | "down" | null;
+};
+
+const median = (values: number[]) => {
+  const v = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+};
+
+/** Preço por dia (média ponderada das linhas do dia) comparado com o costume. */
+export function priceChangeOf(history: PricePoint[]): PriceChange | null {
+  if (!history.length) return null;
+  const unit = history[history.length - 1].unit;
+  const days = new Map<string, { total: number; quantity: number }>();
+  for (const h of history) {
+    if (h.unit !== unit || h.quantity <= 0) continue;
+    const day = localDay(h.issuedAt);
+    const d = days.get(day) ?? { total: 0, quantity: 0 };
+    days.set(day, { total: d.total + h.total, quantity: d.quantity + h.quantity });
+  }
+  const prices = [...days.values()].map((d) => d.total / d.quantity);
+  if (prices.length < 2) return null;
+  const last = prices[prices.length - 1];
+  const usual = median(prices.slice(-6, -1));
+  if (usual <= 0) return null;
+  const change = (last - usual) / usual;
+  const big = Math.abs(change) >= 0.1 && Math.abs(last - usual) >= 0.05;
+  return { last, usual, change, alert: big ? (change > 0 ? "up" : "down") : null };
+}
 
 export const TIME_ZONE = "America/Araguaina";
 const DAY = 86_400_000;
@@ -170,6 +210,7 @@ export function buildProducts(
       due: interval !== null && daysSince >= interval * 0.85,
       history,
       stores: [...byStore.values()].sort((a, b) => a.unitPrice - b.unitPrice),
+      priceChange: priceChangeOf(history),
     };
   });
 
