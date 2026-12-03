@@ -26,7 +26,7 @@ const toSuggestion = (p: Product): Suggestion => ({
 
 export default async function ListPage() {
   const renderedAt = Date.now();
-  const supabase = (await createUserClient()) ?? redirect("/login");
+  const supabase = (await createUserClient()) ?? redirect("/inicio");
   const [catalog, list, budget, spent, sharing] = await Promise.all([
     loadCatalog(supabase),
     supabase.from("list_items").select("*").order("created_at"),

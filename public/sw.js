@@ -39,7 +39,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (request.mode === "navigate" && !url.pathname.startsWith("/auth/") && url.pathname !== "/login") {
+  if (
+    request.mode === "navigate" &&
+    !url.pathname.startsWith("/auth/") &&
+    url.pathname !== "/login" &&
+    url.pathname !== "/inicio"
+  ) {
     event.respondWith(networkFirst(event, request, url));
   }
 });
@@ -61,7 +66,8 @@ async function networkFirst(event, request, url) {
   const key = url.origin + url.pathname; // ignora ?repetido=1 e afins
   const network = fetch(request).then(async (response) => {
     // Só guarda páginas de verdade (não redirecionamentos para o login).
-    if (response.ok && response.type === "basic" && !response.redirected) {
+    // Nem a apresentação mostrada no lugar da lista para quem saiu da conta.
+    if (response.ok && response.type === "basic" && !response.redirected && !response.headers.has("x-sem-offline")) {
       await cache.put(key, response.clone());
     }
     return response;

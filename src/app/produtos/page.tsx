@@ -8,7 +8,7 @@ import { productHref } from "@/lib/catalog";
 import { perUnit } from "@/lib/format";
 
 export default async function ProductsPage() {
-  const supabase = (await createUserClient()) ?? redirect("/login");
+  const supabase = (await createUserClient()) ?? redirect("/");
   const { products } = await loadCatalog(supabase);
   const rows = [...products]
     .sort((a, b) => b.timesBought - a.timesBought || a.name.localeCompare(b.name, "pt-BR"))

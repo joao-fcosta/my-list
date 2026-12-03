@@ -19,7 +19,7 @@ function previousMonth(key: string) {
 }
 
 export default async function SpendingPage() {
-  const supabase = (await createUserClient()) ?? redirect("/login");
+  const supabase = (await createUserClient()) ?? redirect("/");
   const [{ data, error }, catalog, budget] = await Promise.all([
     supabase
       .from("receipts")

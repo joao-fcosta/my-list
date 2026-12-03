@@ -14,7 +14,7 @@ import { renameProduct, unmergeProduct } from "@/app/actions";
 
 export default async function ProductPage({ params }: { params: Promise<{ key: string }> }) {
   const key = decodeURIComponent((await params).key);
-  const supabase = (await createUserClient()) ?? redirect("/login");
+  const supabase = (await createUserClient()) ?? redirect("/");
   const catalog = await loadCatalog(supabase);
   const product = catalog.find(key);
   if (!product) notFound();

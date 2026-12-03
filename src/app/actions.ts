@@ -9,7 +9,7 @@ import { isCategory } from "@/lib/categories";
 import { parseAmount } from "@/lib/budget";
 
 async function requireUser() {
-  return (await createUserClient()) ?? redirect("/login");
+  return (await createUserClient()) ?? redirect("/");
 }
 
 export async function signIn() {
@@ -25,7 +25,7 @@ export async function signIn() {
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut({ scope: "local" });
-  redirect("/login");
+  redirect("/");
 }
 
 export async function importReceipt(

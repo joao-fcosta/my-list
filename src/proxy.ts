@@ -22,13 +22,19 @@ export async function proxy(request: NextRequest) {
 
   const { data } = await supabase.auth.getClaims();
   const path = request.nextUrl.pathname;
-  const isPublic = path === "/login" || path.startsWith("/auth/");
+  const isPublic = path === "/login" || path === "/inicio" || path.startsWith("/auth/");
 
   if (!data?.claims && !isPublic) {
-    const redirect = NextResponse.redirect(new URL("/login", request.url));
+    // Sem login, o endereço principal mostra a apresentação; as outras páginas voltam para ele.
+    const next =
+      path === "/"
+        ? NextResponse.rewrite(new URL("/inicio", request.url))
+        : NextResponse.redirect(new URL("/", request.url));
+    // A apresentação não vai para o cache offline (senão poderia aparecer no lugar da lista).
+    next.headers.set("x-sem-offline", "1");
     // Preserva a limpeza de cookies feita acima.
-    response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
-    return redirect;
+    response.cookies.getAll().forEach((c) => next.cookies.set(c));
+    return next;
   }
   return response;
 }

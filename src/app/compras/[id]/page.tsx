@@ -20,7 +20,7 @@ export default async function ReceiptPage({
   const { repetido } = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
 
-  const supabase = (await createUserClient()) ?? redirect("/login");
+  const supabase = (await createUserClient()) ?? redirect("/");
   const [{ data: receipt, error }, catalog] = await Promise.all([
     supabase
       .from("receipts")
